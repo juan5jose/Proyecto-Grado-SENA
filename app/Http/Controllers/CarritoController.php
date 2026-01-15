@@ -1,0 +1,142 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use App\Models\Product;
+use App\Http\Controllers\Controller;
+use App\Models\Card;
+use App\Models\Output;
+use App\Models\Productsoutput;
+
+class CarritoController extends Controller
+{
+    public function agregarAlCarrito(Request $request, $id)
+    {
+        // Obtener el producto desde la base de datos
+        $producto = Product::findOrFail($id);
+
+        // Obtener el carrito de la sesión o un arreglo vacío si no existe
+        $carrito = session()->get('carrito', []);
+
+        // Si el producto ya está en el carrito, incrementamos la cantidad
+        if (isset($carrito[$id])) {
+            $carrito[$id]['cantidad']++;
+        } else {
+            // Si no está, lo añadimos con cantidad 1
+            $carrito[$id] = [
+                'id' => $producto->id,
+                'nombre' => $producto->name,
+                'precio' => $producto->price,
+                'cantidad' => 1,
+                'imagen' => $producto->image,
+            ];
+        }
+
+        // Guardamos el carrito actualizado en la sesión
+        session()->put('carrito', $carrito);
+
+        // Redirigimos al carrito o a la página actual
+        return redirect()->route('carrito.ver')->with('success', 'Producto agregado al carrito');
+    }
+
+    // Ver el carrito
+    public function verCarrito()
+    {
+        $carrito = session()->get('carrito', []);
+
+        // Calcular subtotal
+        $subtotal = 0;
+        foreach ($carrito as $producto) {
+            $subtotal += $producto['precio'] * $producto['cantidad'];
+        }
+
+        // definir el costo de envío
+        $envio=0;
+
+        if ($subtotal == 0) {
+            $envio=0;
+        }else{
+            $envio=5000;
+        }
+
+        $cards = Card::where('user_DocID', auth()->id())->get();
+
+        $total = $subtotal + $envio;
+
+        session()->put('total', $total);
+
+        return view('carrito', compact('carrito', 'subtotal', 'envio', 'total', 'cards'));
+    }
+
+    // Eliminar completamente el producto del carrito
+    public function eliminarDelCarrito($id)
+    {
+        // Obtener el carrito de la sesión
+        $carrito = session()->get('carrito', []);
+
+        // Verificar si el producto existe en el carrito
+        if (isset($carrito[$id])) {
+            // Eliminar el producto del carrito
+            unset($carrito[$id]);
+
+            // Actualizar el carrito en la sesión
+            session()->put('carrito', $carrito);
+        }
+
+        // Redirigir de vuelta a la vista del carrito con un mensaje de éxito
+        return redirect()->route('carrito.ver')->with('success', 'Producto eliminado del carrito');
+    }
+
+
+
+    public function actualizar(Request $request, $id)
+    {
+        // Obtener el carrito de la sesión
+        $carrito = session()->get('carrito');
+
+        // Verificar si el producto existe en el carrito
+        if (isset($carrito[$id])) {
+            // Aumentar o disminuir la cantidad
+            if ($request->accion == 'aumentar') {
+                $carrito[$id]['cantidad']++;
+            } elseif ($request->accion == 'disminuir' && $carrito[$id]['cantidad'] > 1) {
+                $carrito[$id]['cantidad']--;
+            }
+        }
+
+        // Guardar el carrito actualizado en la sesión
+        session()->put('carrito', $carrito);
+
+        // Redireccionar de vuelta a la vista del carrito
+        return redirect()->back();
+    }
+
+    public function limpiar() {
+
+        $carrito= session()->get('carrito', []);
+
+        $total = session()->get('total', 0);
+
+        $orders= Output::create([
+            'pay' => $total,
+            'user_doc_id' => auth()->user()->DocId,
+        ]);
+
+        $salidaId = $orders->id;
+
+        foreach ($carrito as $producto) {
+            Productsoutput::create([
+                'product_id'=>$producto['id'],
+                'output_id'=>$salidaId,
+                'amount'=>$producto['cantidad'],
+                'price'=>$producto['precio'],
+            ]);
+        }
+
+        session()->put('carrito', []);
+
+        return redirect()->route('pedidos.show', ['id' => $salidaId]);
+    }
+
+}
